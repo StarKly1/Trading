@@ -3,6 +3,7 @@ import { getDb, getMeta } from "./db";
 import { computeDcaPlan } from "./dca-math";
 import { getSavedMonthlyContributionEur, getSavedTargetAllocations } from "./dca-planner";
 import { getEffectiveTaxSource, getOpenFifoLotsSnapshot } from "./portugal-tax";
+import { getTelemetrySettings, parseInternalTransferDateSet } from "./savings-guardrails";
 import type {
   BriefCadence,
   PortfolioBriefMetrics,
@@ -214,6 +215,50 @@ export function buildPortfolioBriefMetrics(
       const monthlyEssential = essential / 3;
       if (efRaw > 0 && monthlyEssential > 0) {
         emergencyRunwayMonths = round1(efRaw / monthlyEssential);
+      }
+    } else {
+      // Fallback: derive salary savings rate directly from Trading 212 cash events if imported
+      const telSettings = getTelemetrySettings();
+      const internalDates = parseInternalTransferDateSet(telSettings.internalTransferDates);
+      const totalSal = telSettings.monthlyNetBaseEur + telSettings.monthlyMealAllowanceEur;
+      const t212Rows = db
+        .prepare(
+          `SELECT substr(occurred_at, 1, 7) as ym, occurred_at, event_type, amount_eur, merchant
+           FROM t212_cash_events
+           WHERE source = 'csv'
+           ORDER BY occurred_at ASC`
+        )
+        .all() as Array<{
+        ym: string;
+        occurred_at: string;
+        event_type: string;
+        amount_eur: number;
+        merchant: string | null;
+      }>;
+      if (t212Rows.length > 0 && totalSal > 0) {
+        const byMonth = new Map<string, number>();
+        for (const r of t212Rows) {
+          if (r.event_type === "PROMO") continue;
+          const day = r.occurred_at.slice(0, 10);
+          if (r.event_type === "DEPOSIT" && day <= telSettings.seedCutoffDate) continue;
+          const merchantLower = (r.merchant || "").toLowerCase();
+          const isInternal =
+            (r.event_type === "CARD_DEBIT" &&
+              ["revolut", "n26", "moey", "wise", "savings"].some((m) =>
+                merchantLower.includes(m)
+              )) ||
+            (r.event_type === "WITHDRAWAL" && internalDates.has(day));
+          if (isInternal) continue;
+          byMonth.set(r.ym, (byMonth.get(r.ym) ?? 0) + Number(r.amount_eur));
+        }
+        const vals = Array.from(byMonth.entries())
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([, v]) => v);
+        const steady = vals.length >= 4 ? vals.slice(-3) : vals;
+        if (steady.length > 0) {
+          const avgSaved = steady.reduce((s, v) => s + v, 0) / steady.length;
+          cashflowSavingsRatePct = round1((avgSaved / totalSal) * 100);
+        }
       }
     }
   } catch {

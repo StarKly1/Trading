@@ -566,6 +566,52 @@ export async function syncFromTrading212(): Promise<T212SyncResult> {
     }
   }
 
+  // 5b. Best-effort Cash Transactions sync (/equity/history/transactions) for T212 savings-rate telemetry
+  interface PreparedCashTx {
+    id: string;
+    occurredAt: string;
+    eventType: "DEPOSIT" | "WITHDRAWAL";
+    amountEur: number;
+    notes: string | null;
+  }
+  const fetchedCashTxs: PreparedCashTx[] = [];
+  let cashTxFetchSucceeded = false;
+  try {
+    const { data: txResp } = await t212Get<{
+      items?: Array<{
+        reference?: string;
+        dateTime?: string;
+        type?: string;
+        amount?: number;
+      }>;
+    }>("/equity/history/transactions?limit=50");
+    cashTxFetchSucceeded = true;
+    for (const tx of txResp?.items ?? []) {
+      const t = String(tx.type || "").toUpperCase();
+      const rawAmt = Math.abs(Number(tx.amount ?? 0));
+      if (!tx.dateTime || rawAmt <= 0) continue;
+      if (t.includes("DEPOSIT")) {
+        fetchedCashTxs.push({
+          id: `t212-tx-${tx.reference ?? `${tx.dateTime}-${rawAmt}`}`,
+          occurredAt: tx.dateTime,
+          eventType: "DEPOSIT",
+          amountEur: rawAmt,
+          notes: "Synced from Trading 212 API",
+        });
+      } else if (t.includes("WITHDRAW")) {
+        fetchedCashTxs.push({
+          id: `t212-tx-${tx.reference ?? `${tx.dateTime}-${rawAmt}`}`,
+          occurredAt: tx.dateTime,
+          eventType: "WITHDRAWAL",
+          amountEur: -rawAmt,
+          notes: "Synced from Trading 212 API",
+        });
+      }
+    }
+  } catch {
+    // Non-fatal: older keys or mock tests without /equity/history/transactions continue seamlessly
+  }
+
   const hasMoreHistory = Boolean(
     ordersPausedByRateLimit ||
       dividendsPausedByRateLimit ||
@@ -680,6 +726,19 @@ export async function syncFromTrading212(): Promise<T212SyncResult> {
     if (dividendsFetchSucceeded) {
       db.prepare("DELETE FROM dividends WHERE source = 'demo'").run();
       db.prepare("DELETE FROM cash_interest WHERE source = 'demo'").run();
+    }
+    if (cashTxFetchSucceeded) {
+      db.prepare("DELETE FROM t212_cash_events WHERE source = 'demo'").run();
+    }
+    if (fetchedCashTxs.length > 0) {
+      const insertCashTx = db.prepare(`
+        INSERT OR REPLACE INTO t212_cash_events (
+          id, source, occurred_at, event_type, amount_eur, merchant, notes
+        ) VALUES (?, 't212_api', ?, ?, ?, NULL, ?)
+      `);
+      for (const ct of fetchedCashTxs) {
+        insertCashTx.run(ct.id, ct.occurredAt, ct.eventType, ct.amountEur, ct.notes);
+      }
     }
 
     // Upsert synced API orders

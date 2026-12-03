@@ -802,3 +802,102 @@ export interface CashflowAnalytics {
   categoryBreakdown: CashflowCategorySummary[];
   recurringExpensesMonthlyEur: number;
 }
+
+// --- Feature 8: Trading 212 Salary Savings Rate, Zero-Sell Guardrail & Goal Telemetry ---
+
+export type T212CashEventType =
+  | "DEPOSIT"
+  | "WITHDRAWAL"
+  | "CARD_DEBIT"
+  | "CARD_CREDIT"
+  | "CASHBACK"
+  | "PROMO";
+
+export interface TelemetrySettings {
+  monthlyNetBaseEur: number;
+  monthlyMealAllowanceEur: number;
+  seedCutoffDate: string; // YYYY-MM-DD inclusive
+  zeroSellStartDate: string; // YYYY-MM-DD
+  zeroSellTargetDate: string; // YYYY-MM-DD
+  internalTransferDates: string; // comma-separated YYYY-MM-DD dates treated as savings transfers
+  externalBufferEur: number;
+  externalBufferCapEur: number;
+  xeonCapEur: number;
+  houseGoalTargetEur: number;
+}
+
+export interface MonthlyT212SavingsRow {
+  month: string; // YYYY-MM
+  salaryTotalNetEur: number;
+  grossDepositedEur: number;
+  clawbackOutflowsEur: number; // negative or 0
+  internalTransfersEur: number; // positive magnitude moved to external savings buffer
+  netKeptInT212Eur: number;
+  trueTotalSavedEur: number;
+  t212SavingsRatePct: number;
+  trueSavingsRatePct: number;
+  baseSalarySavingsRatePct: number;
+  clawbackLeakPctOfDeposits: number;
+  fxFeesEur: number;
+  sellsCount: number;
+}
+
+export interface SavingsGuardrailTelemetry {
+  generatedAt: string;
+  dataSource: DataSourceMode;
+  settings: TelemetrySettings;
+  hasCashEvents: boolean;
+  seedCapital: {
+    cutoffDate: string;
+    prePaycheckSeedEur: number;
+    promoSharesEur: number;
+  };
+  savings: {
+    steadyStateMonths: string[];
+    avgGrossDepositedEur: number;
+    avgClawbackEur: number;
+    avgNetKeptInT212Eur: number;
+    avgTrueSavedEur: number;
+    steadyT212SavingsRatePct: number;
+    steadyTrueSavingsRatePct: number;
+    steadyBaseSalaryRatePct: number;
+    allMonthsT212RatePct: number;
+    monthlyBreakdown: MonthlyT212SavingsRow[];
+  };
+  guardrails: {
+    zeroSellStartDate: string;
+    zeroSellTargetDate: string;
+    daysElapsed: number;
+    daysRemaining: number;
+    progressPct: number;
+    sellsSinceStart: number;
+    fxFeesSinceStartEur: number;
+    ruleIntact: boolean;
+    currentYearQuadro8Clean: boolean;
+    currentYearQuadro8TotalEur: number;
+  };
+  shieldsAndGoals: {
+    externalBufferEur: number;
+    externalBufferCapEur: number;
+    xeonCurrentEur: number;
+    xeonCapEur: number;
+    totalEmergencyShieldEur: number;
+    totalEmergencyCapEur: number;
+    shieldProgressPct: number;
+    totalNetWorthEur: number;
+    houseGoalTargetEur: number;
+    houseGoalProgressPct: number;
+  };
+  pieBenchmark: {
+    corePieLabel: string;
+    coreHistoricalCagrLabel: string;
+    coreExpectedReturnLabel: string;
+    coreMaxDrawdownLabel: string;
+    satellitePieLabel: string;
+    satelliteHistoricalCagrLabel: string;
+    satelliteExpectedReturnLabel: string;
+    satelliteMaxDrawdownLabel: string;
+    satelliteUnlocked: boolean;
+  };
+}
+

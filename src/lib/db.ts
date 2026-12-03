@@ -231,6 +231,17 @@ function initializeSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_cf_tx_date ON cashflow_transactions(booked_date);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_cf_tx_dedup ON cashflow_transactions(dedup_hash);
+
+    CREATE TABLE IF NOT EXISTS t212_cash_events (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      occurred_at TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      amount_eur REAL NOT NULL,
+      merchant TEXT,
+      notes TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_t212_cash_occurred ON t212_cash_events(occurred_at);
   `);
 }
 
@@ -409,6 +420,7 @@ export function resetToDemoData(): void {
       DELETE FROM dividends;
       DELETE FROM corporate_actions;
       DELETE FROM cash_interest;
+      DELETE FROM t212_cash_events;
       DELETE FROM watchlist;
       DELETE FROM app_meta WHERE key IN (
         'data_source',

@@ -11,6 +11,7 @@ export interface CsvImportSummary {
   dividendsImported: number;
   interestImported: number;
   splitsImported: number;
+  cashEventsImported?: number;
   positionsRebuilt: number;
   skippedRows: number;
   warnings: string[];
@@ -221,6 +222,15 @@ interface ParsedSplitAction {
   notes: string | null;
 }
 
+interface ParsedCashEventRow {
+  id: string;
+  occurredAt: string;
+  eventType: "DEPOSIT" | "WITHDRAWAL" | "CARD_DEBIT" | "CARD_CREDIT" | "CASHBACK" | "PROMO";
+  amountEur: number;
+  merchant: string | null;
+  notes: string | null;
+}
+
 export async function importTrading212Csv(csvContent: string): Promise<CsvImportSummary> {
   const matrix = parseCsvMatrix(csvContent);
   if (matrix.length < 2) {
@@ -248,6 +258,7 @@ export async function importTrading212Csv(csvContent: string): Promise<CsvImport
     finraFee: findColumn(headers, ["Finra fee (EUR)", "Finra fee"]),
     id: findColumn(headers, ["ID"]),
     notes: findColumn(headers, ["Notes"]),
+    merchant: findColumn(headers, ["Merchant name", "Merchant"]),
   };
 
   if (col.action === -1 || col.time === -1) {
@@ -262,6 +273,7 @@ export async function importTrading212Csv(csvContent: string): Promise<CsvImport
   const parsedOrders: ParsedOrderRow[] = [];
   const parsedDividends: ParsedDividendRow[] = [];
   const parsedInterests: ParsedInterestRow[] = [];
+  const parsedCashEvents: ParsedCashEventRow[] = [];
   const splitCloses: RawSplitRow[] = [];
   const splitOpens: RawSplitRow[] = [];
   const warnings: string[] = [];
@@ -320,6 +332,7 @@ export async function importTrading212Csv(csvContent: string): Promise<CsvImport
 
     const rawId = col.id >= 0 && r[col.id] ? r[col.id].trim() : "";
     const notes = col.notes >= 0 && r[col.notes] ? r[col.notes].trim() : null;
+    const merchant = col.merchant >= 0 && r[col.merchant] ? r[col.merchant].trim() : null;
     const tuple = `${actionRaw}|${executedAt}|${isin}|${ticker}|${shares.toFixed(6)}|${totalEur.toFixed(4)}|${feeEur.toFixed(4)}`;
 
     if (actionRaw.includes("stock split close") && shares > 0) {
@@ -429,10 +442,75 @@ export async function importTrading212Csv(csvContent: string): Promise<CsvImport
       years.add(year);
     } else if (actionRaw.includes("deposit")) {
       hasCashFundingRows = true;
-      runningCashEur += Math.abs(totalEur);
-    } else if (actionRaw.includes("withdrawal") || actionRaw.includes("card debit")) {
+      const amt = Math.abs(totalEur);
+      runningCashEur += amt;
+      const isPromo = Boolean(notes && /free shares|promotion/i.test(notes));
+      if (amt > 0) {
+        parsedCashEvents.push({
+          id: nextDeterministicId(rawId, `cash|${tuple}|${notes ?? ""}`),
+          occurredAt: executedAt,
+          eventType: isPromo ? "PROMO" : "DEPOSIT",
+          amountEur: Number(amt.toFixed(4)),
+          merchant,
+          notes,
+        });
+      }
+    } else if (actionRaw.includes("withdrawal")) {
       hasCashFundingRows = true;
-      runningCashEur -= Math.abs(totalEur);
+      const amt = Math.abs(totalEur);
+      runningCashEur -= amt;
+      if (amt > 0) {
+        parsedCashEvents.push({
+          id: nextDeterministicId(rawId, `cash|${tuple}|${notes ?? ""}`),
+          occurredAt: executedAt,
+          eventType: "WITHDRAWAL",
+          amountEur: -Number(amt.toFixed(4)),
+          merchant,
+          notes,
+        });
+      }
+    } else if (actionRaw.includes("card debit")) {
+      hasCashFundingRows = true;
+      const amt = Math.abs(totalEur);
+      runningCashEur -= amt;
+      if (amt > 0) {
+        parsedCashEvents.push({
+          id: nextDeterministicId(rawId, `cash|${tuple}|${merchant ?? ""}`),
+          occurredAt: executedAt,
+          eventType: "CARD_DEBIT",
+          amountEur: -Number(amt.toFixed(4)),
+          merchant,
+          notes,
+        });
+      }
+    } else if (actionRaw.includes("card credit")) {
+      hasCashFundingRows = true;
+      const amt = Math.abs(totalEur);
+      runningCashEur += amt;
+      if (amt > 0) {
+        parsedCashEvents.push({
+          id: nextDeterministicId(rawId, `cash|${tuple}|${merchant ?? ""}`),
+          occurredAt: executedAt,
+          eventType: "CARD_CREDIT",
+          amountEur: Number(amt.toFixed(4)),
+          merchant,
+          notes,
+        });
+      }
+    } else if (actionRaw.includes("spending cashback") || actionRaw === "cashback") {
+      hasCashFundingRows = true;
+      const amt = Math.abs(totalEur);
+      runningCashEur += amt;
+      if (amt > 0) {
+        parsedCashEvents.push({
+          id: nextDeterministicId(rawId, `cash|${tuple}`),
+          occurredAt: executedAt,
+          eventType: "CASHBACK",
+          amountEur: Number(amt.toFixed(4)),
+          merchant,
+          notes,
+        });
+      }
     } else {
       skippedRows++;
     }
@@ -541,6 +619,7 @@ export async function importTrading212Csv(csvContent: string): Promise<CsvImport
       DELETE FROM positions WHERE source = 'demo';
       DELETE FROM corporate_actions WHERE source = 'demo';
       DELETE FROM cash_interest WHERE source = 'demo';
+      DELETE FROM t212_cash_events WHERE source = 'demo';
     `);
 
     const insertOrder = db.prepare(`
@@ -625,6 +704,24 @@ export async function importTrading212Csv(csvContent: string): Promise<CsvImport
         sp.newQuantity,
         sp.notes
       );
+    }
+
+    if (parsedCashEvents.length > 0) {
+      const insertCashEvent = db.prepare(`
+        INSERT OR REPLACE INTO t212_cash_events (
+          id, source, occurred_at, event_type, amount_eur, merchant, notes
+        ) VALUES (?, 'csv', ?, ?, ?, ?, ?)
+      `);
+      for (const ce of parsedCashEvents) {
+        insertCashEvent.run(
+          ce.id,
+          ce.occurredAt,
+          ce.eventType,
+          ce.amountEur,
+          ce.merchant,
+          ce.notes
+        );
+      }
     }
 
     // Rebuild open positions via chronological FIFO replay of orders + corporate_actions
@@ -806,6 +903,7 @@ export async function importTrading212Csv(csvContent: string): Promise<CsvImport
     dividendsImported: parsedDividends.length,
     interestImported: parsedInterests.length,
     splitsImported: parsedSplits.length,
+    cashEventsImported: parsedCashEvents.length,
     positionsRebuilt,
     skippedRows,
     warnings,

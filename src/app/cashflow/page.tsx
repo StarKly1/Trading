@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
+import { SavingsGuardrailPanel } from "@/components/SavingsGuardrailPanel";
 import { ALL_CASHFLOW_CATEGORIES } from "@/lib/cashflow-parser";
 import { formatEur } from "@/lib/format";
 import type { CashflowAnalytics, CashflowCategory, CashflowTransaction } from "@/lib/types";
@@ -339,6 +340,9 @@ export default function CashflowPage() {
           {importNotice}
         </div>
       )}
+
+      {/* Trading 212 Paycheck Savings Rate & Guardrail Telemetry */}
+      <SavingsGuardrailPanel />
 
       {/* KPI Hero Strip */}
       {loading || !analytics ? (

@@ -11,6 +11,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { PortfolioBriefPanel } from "@/components/PortfolioBriefPanel";
+import { SavingsGuardrailPanel } from "@/components/SavingsGuardrailPanel";
 import { formatCurrency, formatEur, formatPct } from "@/lib/format";
 import type { AllocationSlice, EnrichedPosition, PortfolioSnapshot } from "@/lib/types";
 
@@ -504,6 +505,9 @@ export default function OverviewPage() {
           </div>
         </div>
       </section>
+
+      {/* Salary Savings Rate, Zero-Sell Guardrail & Goal Telemetry */}
+      <SavingsGuardrailPanel />
 
       {/* Asymmetric 7/5 Editorial Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
