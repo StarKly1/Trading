@@ -1,26 +1,105 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f6f5f1;
+  --surface: #ffffff;
+  --surface-muted: #eeece6;
+  --border: #e4e1d8;
+  --foreground: #111110;
+  --foreground-muted: #68665f;
+  --accent: #111110;
+  --accent-foreground: #ffffff;
+  --accent-soft: #eae7df;
+  --signal: #e5482e;
+  --positive: #15803d;
+  --negative: #c8332b;
+  --ink-1: #111110;
+  --ink-2: #3d3c38;
+  --ink-3: #68665f;
+  --ink-4: #8e8b82;
+  --ink-5: #b2aea4;
+  --ink-6: #cec9be;
+}
+
+.dark {
+  --background: #0c0c0b;
+  --surface: #151513;
+  --surface-muted: #1d1d1a;
+  --border: #272723;
+  --foreground: #f4f3ef;
+  --foreground-muted: #9a978e;
+  --accent: #f4f3ef;
+  --accent-foreground: #0c0c0b;
+  --accent-soft: #22221e;
+  --signal: #e5482e;
+  --positive: #4ade80;
+  --negative: #f87171;
+  --ink-1: #f4f3ef;
+  --ink-2: #c9c6bc;
+  --ink-3: #9b988f;
+  --ink-4: #727068;
+  --ink-5: #55534d;
+  --ink-6: #3f3e39;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-foreground-muted: var(--foreground-muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-signal: var(--signal);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "SF Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  border-color: var(--border);
 }
 
+html,
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle architectural scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(104, 102, 95, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(104, 102, 95, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
